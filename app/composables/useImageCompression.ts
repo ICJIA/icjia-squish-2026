@@ -1,4 +1,5 @@
-import { MAX_FILE_SIZE, MAX_PIXELS, WORKER_TIMEOUT_MS, BITMAP_CACHE_PIXELS, ACCEPTED_TYPES, ACCEPTED_EXTENSIONS } from '~/utils/constants'
+import { MAX_FILE_SIZE, MAX_PIXELS, WORKER_TIMEOUT_MS, ACCEPTED_TYPES, ACCEPTED_EXTENSIONS } from '~/utils/constants'
+import { cachePixelBudget, currentDeviceHints } from '~/utils/deviceMemory'
 
 export interface CompressedImage {
   id: string
@@ -180,7 +181,7 @@ function compressInWorker(
       format,
       maxPixels: MAX_PIXELS,
       maxDimension,
-      cachePixels: BITMAP_CACHE_PIXELS,
+      cachePixels: cachePixelBudget(currentDeviceHints()),
     })
   })
 }

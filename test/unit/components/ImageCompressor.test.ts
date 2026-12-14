@@ -447,6 +447,85 @@ describe('ImageCompressor', () => {
     })
   })
 
+  describe('messages', () => {
+    const choose = async (wrapper: ReturnType<typeof mount>, files: File[]) => {
+      const input = wrapper.find('input[type="file"]')
+      Object.defineProperty(input.element, 'files', { value: files, configurable: true })
+      await input.trigger('change')
+    }
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('keeps an error on screen until it is dismissed', async () => {
+      vi.useFakeTimers()
+      mockCompressImage.mockRejectedValue(new Error('Compression failed'))
+      const wrapper = mount(ImageCompressor, { global: { stubs } })
+
+      await choose(wrapper, [mockJpgFile('photo.jpg')])
+      await vi.runAllTimersAsync()
+      expect(wrapper.find('[role="alert"]').text()).toContain('Failed to compress photo.jpg')
+
+      await wrapper.find('[aria-label="Dismiss messages"]').trigger('click')
+      expect(wrapper.find('[role="alert"]').text()).toBe('')
+      wrapper.unmount()
+    })
+
+    it('lists every error in a batch, not only the last', async () => {
+      mockValidateFile
+        .mockImplementationOnce(() => {
+          throw new Error('a.gif has unsupported type')
+        })
+        .mockImplementationOnce(() => {
+          throw new Error('b.gif has unsupported type')
+        })
+      const wrapper = mount(ImageCompressor, { global: { stubs } })
+
+      await choose(wrapper, [mockJpgFile('a.gif'), mockJpgFile('b.gif')])
+      await flushPromises()
+
+      const alert = wrapper.find('[role="alert"]').text()
+      expect(alert).toContain('a.gif has unsupported type')
+      expect(alert).toContain('b.gif has unsupported type')
+      wrapper.unmount()
+    })
+
+    it('starts each new batch with no old errors', async () => {
+      mockValidateFile.mockImplementationOnce(() => {
+        throw new Error('a.gif has unsupported type')
+      })
+      const wrapper = mount(ImageCompressor, { global: { stubs } })
+      await choose(wrapper, [mockJpgFile('a.gif')])
+      await flushPromises()
+
+      await choose(wrapper, [mockJpgFile('photo.jpg')])
+      await flushPromises()
+
+      expect(wrapper.find('[role="alert"]').text()).toBe('')
+      wrapper.unmount()
+    })
+
+    it('announces progress and completion in a status region that is always present', async () => {
+      let finish!: (r: unknown) => void
+      mockCompressImage.mockReturnValueOnce(new Promise((r) => {
+        finish = r
+      }))
+      const wrapper = mount(ImageCompressor, { global: { stubs } })
+      const status = () => wrapper.find('[role="status"]')
+      expect(status().exists()).toBe(true)
+
+      await choose(wrapper, [mockJpgFile('photo.jpg')])
+      await flushPromises()
+      expect(status().text()).toContain('Compressing')
+
+      finish({ blob: createMockBlob(800, 'image/jpeg'), url: 'blob:done', format: 'image/jpeg' })
+      await flushPromises()
+      expect(status().text()).toContain('1 image compressed')
+      wrapper.unmount()
+    })
+  })
+
   describe('accessibility', () => {
     it('should have aria-label on file input', () => {
       const wrapper = mount(ImageCompressor, { global: { stubs } })

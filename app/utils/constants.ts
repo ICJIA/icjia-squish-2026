@@ -41,7 +41,8 @@ export const RESIZE_OPTIONS = [
 
 /**
  * The compression worker keeps opened pictures ready so that moving the quality
- * slider does not reopen them. It holds at most this many pixels (4 bytes each).
+ * slider does not reopen them. It holds at most this many pixels (4 bytes each)
+ * on a desktop computer; phones and tablets get less (see utils/deviceMemory.ts).
  */
 export const BITMAP_CACHE_PIXELS = 80_000_000
 
