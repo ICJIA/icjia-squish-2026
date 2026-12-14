@@ -237,7 +237,7 @@ A push to `main` triggers a production deploy. Pull requests get a Deploy Previe
 
 ## Security and accessibility audits
 
-> Last audited: 2026-12-14, for release 1.5.4 (a full second pass after the 1.5.3 audit). Earlier audits are kept below for history. Details of every finding are in [CHANGELOG.md](CHANGELOG.md).
+> Last audited: 2026-12-14. Security: release 1.5.4 (a full second pass after the 1.5.3 audit), with its one open finding fixed in 1.5.5. Accessibility: release 1.5.5. Earlier audits are kept below for history. Details of every finding are in [CHANGELOG.md](CHANGELOG.md).
 
 ### Security (red team / blue team)
 
@@ -265,7 +265,7 @@ The blue team checked each defence against the code, the build output and the li
 | L1 | Low | **Your quality setting was lost on every drop.** Dropping or choosing files reset quality to 75%, so pictures already in the list were silently recompressed at a setting you had not chosen. | **Fixed.** Quality goes back to 75% only when your files replace the sample, which is shown at 30%. Otherwise your setting stays, and a picture already compressed at the current settings is not redone. Unit-tested. |
 | L2 | Low | **Removing a picture mid-compression left its result in memory, and Clear all did not stop a batch.** Pictures still waiting to be added appeared again after Clear all. | **Fixed.** A result for a picture that is gone is released. Clear all ends the batch in progress, and failures for removed pictures are no longer reported. Unit-tested. |
 | L3 | Low | **The worker could keep a picture the page had released.** A release that arrived while a job was running was undone when the job finished and cached the picture again. The technical-details page never released its demo picture at all. Each can hold up to 80 megapixels (about 320 MB) of decoded image. | **Fixed.** The worker counts releases and does not cache a picture released while its job ran. The demo releases its picture when the page closes. The worker script now has its own unit tests. |
-| L4 | Low | **The worker cache is the same size on every device.** 80 megapixels (about 320 MB), plus the full-size previews, may exceed what mobile Safari allows a tab, and it then reloads the page. | **Open.** At worst visitors crash only their own tab, and no data is lost or exposed. Recommended next: size the cache from `navigator.deviceMemory` or the screen size. |
+| L4 | Low | **The worker cache was the same size on every device.** 80 megapixels (about 320 MB), plus the full-size previews, may exceed what mobile Safari allows a tab, and it then reloads the page. | **Open in 1.5.4; fixed in 1.5.5.** The budget now follows the device: 12 megapixels where 2 GB or less is reported and 24 megapixels where 4 GB or less is reported. Phones and tablets that report nothing (iPhone, iPad) get 24 megapixels, and desktop computers keep 80. A picture over the budget is still compressed but not kept open. Unit-tested (`app/utils/deviceMemory.ts`). |
 | I1 | Info | `script-src` and `style-src` allow `'unsafe-inline'`. | **Accepted** (unchanged). Required by Nuxt's inline hydration script. No user-supplied HTML is rendered, and `connect-src 'self'` leaves an injected script nowhere to send data. |
 | I2 | Info | Yarn `resolutions` force newer tar, glob and minimatch than their parents ask for. | **Mitigated** (unchanged). Each is scoped to one parent and covered by the offline browser test. Remove each once its parent ships a fixed range. |
 | I3 | Info | `nitro.json` is published, showing the Nuxt and Nitro versions and the build time. | **Accepted.** The project is open source, so its versions are public anyway. The file contains no configuration or secrets (`"config": {}`). |
@@ -343,7 +343,30 @@ The red team tried to make the page freeze, leak data, write files outside the d
 
 **Blue team assessment (2026-11-10).** The site is static files with no server-side code, no accounts, no cookies and no analytics. Input is validated by type, byte size and pixel count. No `v-html`, `eval` or dynamic script loading is used. The worker, the service worker and every asset are same-origin. Using Squish contacts no host other than the site itself, and that is now enforced by a test.
 
-### Accessibility (axe-core 4.14, WCAG 2.0/2.1 A and AA plus best practices)
+### Accessibility
+
+#### 2026-12-14 — release 1.5.5
+
+Tested with axe-core 4.14.1 (WCAG 2.0, 2.1 and 2.2 A and AA, plus best practices) at desktop (1440 px) and phone (390 px) widths, including a live run with a picture loaded and an error showing. contrastcap also checked every text element pixel by pixel. Keyboard, scrolling, touch and screen-reader behaviour, which axe cannot judge, was reviewed by hand and is covered by browser tests (`e2e/accessibility.spec.ts`).
+
+| Page and state | Desktop | Phone |
+|----------------|---------|-------|
+| Tool, empty | 0 | 0 |
+| Tool, picture loaded and an error showing | 0 (was 1: `color-contrast`) | 0 |
+| Technical details | 0 | 0 |
+| contrastcap, every text element | 201 of 201 pass | — |
+
+| Finding | WCAG | Outcome |
+|---------|------|---------|
+| Error text was 2.8:1 against its red-tinted box (found when testing with an error showing). | 1.4.3 Contrast (Minimum), AA | **Fixed.** Error text uses a new `--color-destructive-text` (5.6:1). |
+| The drop zone showed no focus indicator when its (invisible) file picker had keyboard focus. | 2.4.7 Focus Visible, AA | **Fixed.** A ring appears around the drop zone on keyboard focus; the sample button has one too. |
+| Error messages disappeared after 5 seconds. | 2.2.1 Timing Adjustable, A | **Fixed.** Messages stay until dismissed (new Dismiss button) or until the next batch starts. |
+| In a batch, only the last error was shown; earlier ones were overwritten. | 3.3.1 Error Identification, A | **Fixed.** Every message in the batch is listed. |
+| Progress and completion were not announced to screen readers. | 4.1.3 Status Messages, AA | **Fixed.** An always-present `role="status"` region announces "Compressing 2 of 5…" and then "5 images compressed" or "3 images updated". The error region is always present too, so new errors are announced. |
+| Scrolling over the preview zoomed it instead of scrolling the page, so the page could not be scrolled past it with a mouse wheel. | Best practice | **Fixed.** A plain scroll scrolls the page; Ctrl or ⌘ with scroll, or a trackpad pinch, zooms. The hint on screen says so. |
+| On touch screens, dragging the divider or panning a zoomed picture also scrolled the page. | Best practice | **Fixed.** The divider has `touch-action: none`, and so does the preview while it is zoomed in. At 100% the preview scrolls normally. |
+
+#### 2026-11-10 — releases 1.5.0 to 1.5.2
 
 | Page and state | Violations before | Violations after |
 |----------------|-------------------|------------------|

@@ -38,7 +38,7 @@
       <div class="grid gap-10 xl:grid-cols-[1fr_360px]">
         <div class="space-y-10">
           <div
-            :class="['relative flex min-h-[200px] cursor-pointer flex-col items-center justify-center rounded border-2 border-dashed transition-all duration-200', isDragging ? 'border-primary bg-primary/5' : 'border-border hover:border-muted-foreground']"
+            :class="['relative flex min-h-[200px] cursor-pointer flex-col items-center justify-center rounded border-2 border-dashed transition-all duration-200', isDragging ? 'border-primary bg-primary/5' : 'border-border hover:border-muted-foreground', 'has-[input:focus-visible]:border-primary has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-primary has-[input:focus-visible]:ring-offset-2 has-[input:focus-visible]:ring-offset-background']"
             @drop="handleDrop"
             @dragover="handleDragOver"
             @dragleave="handleDragLeave"
@@ -66,7 +66,7 @@
               </div>
               <button
                 v-if="!isSampleImage && !isSampleLoading"
-                class="relative z-10 mt-2 rounded border border-primary/30 bg-primary/10 px-4 py-2 text-sm font-medium text-primary transition-colors hover:bg-primary/20"
+                class="relative z-10 mt-2 rounded border border-primary/30 bg-primary/10 px-4 py-2 text-sm font-medium text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 @click.stop.prevent="loadSampleImage"
               >
                 Load Sample Image
@@ -339,19 +339,44 @@
             <div class="h-5 w-5 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-primary" />
             <span class="text-sm text-muted-foreground">{{ compressionProgressText }}</span>
           </div>
-          <div
-            v-if="errorMessage"
-            role="alert"
-            class="rounded border border-destructive bg-destructive/10 p-4"
+          <!-- Always present, so screen readers announce what is put in them. -->
+          <p
+            role="status"
+            class="sr-only"
           >
-            <div class="flex items-start gap-3">
-              <UIcon
-                name="i-lucide-circle-alert"
-                class="mt-0.5 h-5 w-5 shrink-0 text-destructive"
-              />
-              <p class="text-sm text-destructive">
-                {{ errorMessage }}
-              </p>
+            {{ statusText }}
+          </p>
+          <div role="alert">
+            <div
+              v-if="errorMessages.length"
+              class="rounded border border-destructive bg-destructive/10 p-4"
+            >
+              <div class="flex items-start gap-3">
+                <UIcon
+                  name="i-lucide-circle-alert"
+                  class="mt-0.5 h-5 w-5 shrink-0 text-destructive-text"
+                />
+                <ul class="flex-1 space-y-1 text-sm text-destructive-text">
+                  <li
+                    v-for="message in errorMessages"
+                    :key="message"
+                  >
+                    {{ message }}
+                  </li>
+                </ul>
+                <button
+                  type="button"
+                  class="shrink-0 rounded p-1 text-destructive-text transition-colors hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive-text"
+                  aria-label="Dismiss messages"
+                  @click="dismissErrors"
+                >
+                  <UIcon
+                    name="i-lucide-x"
+                    class="h-4 w-4"
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -399,7 +424,10 @@ const isCompressing = ref(false)
 const isSampleLoading = ref(false)
 const isSampleImage = ref(false)
 const qualitySliderContainer = ref<HTMLElement | null>(null)
-const errorMessage = ref<string | null>(null)
+/** Every problem since the current batch started; cleared by the next batch or by dismissing. */
+const errorMessages = ref<string[]>([])
+/** What the status region last announced when work finished. */
+const doneText = ref('')
 const compressionCurrent = ref(0)
 const compressionTotal = ref(0)
 
@@ -407,6 +435,9 @@ const selectedImage = computed(() => images.value.find(img => img.id === selecte
 const totalOriginalSize = computed(() => images.value.reduce((sum, img) => sum + img.originalSize, 0))
 const totalCompressedSize = computed(() => images.value.reduce((sum, img) => sum + img.compressedSize, 0))
 const totalSavings = computed(() => getSavings(totalOriginalSize.value, totalCompressedSize.value))
+/** Read out by screen readers: progress while compressing, then what was done. */
+const statusText = computed(() => (isCompressing.value ? compressionProgressText.value : doneText.value))
+
 const compressionProgressText = computed(() => {
   if (compressionTotal.value <= 1) return 'Compressing...'
   return `Compressing ${compressionCurrent.value} of ${compressionTotal.value}...`
@@ -542,18 +573,24 @@ const handleFileSelect = async (e: Event) => {
   input.value = ''
 }
 
-let errorTimer: ReturnType<typeof setTimeout> | null = null
-
+// Messages stay until dismissed or until the next batch starts: a message that
+// vanished on a timer could disappear before it was read, and a batch can
+// produce several.
 const showError = (message: string) => {
-  errorMessage.value = message
-  if (errorTimer) clearTimeout(errorTimer)
-  errorTimer = setTimeout(() => {
-    errorMessage.value = null
-  }, 5000)
+  if (!errorMessages.value.includes(message)) errorMessages.value.push(message)
 }
+
+const dismissErrors = () => {
+  errorMessages.value = []
+}
+
+const countText = (n: number) => `${n} image${n === 1 ? '' : 's'}`
 
 const processFiles = async (files: File[]) => {
   const batch = session
+  let added = 0
+  dismissErrors()
+  doneText.value = ''
   beginJob()
   compressionTotal.value = files.length
   compressionCurrent.value = 0
@@ -588,6 +625,7 @@ const processFiles = async (files: File[]) => {
     if (!selectedImageId.value)
       selectedImageId.value = id
     const error = await compressAndStore(id, file)
+    if (!error && images.value.some(img => img.id === id)) added++
     if (error && batch === session) {
       console.error('Compression failed:', error)
       const msg = error instanceof FileTooLargeError || error instanceof UnsupportedTypeError || error instanceof DimensionsTooLargeError || error instanceof CannotDecodeError
@@ -598,6 +636,7 @@ const processFiles = async (files: File[]) => {
       removeImage(id)
     }
   }
+  if (added > 0 && batch === session) doneText.value = `${countText(added)} compressed`
   endJob()
   compressionCurrent.value = 0
   compressionTotal.value = 0
@@ -609,6 +648,7 @@ let recompressRun = 0
 
 const recompressAll = async () => {
   const run = ++recompressRun
+  let redone = 0
   beginJob()
   try {
     for (const img of [...images.value]) {
@@ -622,7 +662,11 @@ const recompressAll = async () => {
         console.error('Recompression failed:', error)
         showError('Failed to recompress images. Please try again.')
       }
+      else {
+        redone++
+      }
     }
+    if (redone > 0) doneText.value = `${countText(redone)} updated`
   }
   finally {
     endJob()
@@ -755,7 +799,6 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener('paste', handlePaste)
   releaseImage()
-  if (errorTimer) clearTimeout(errorTimer)
   images.value.forEach((img) => {
     URL.revokeObjectURL(img.previewUrl)
     if (img.compressedUrl)

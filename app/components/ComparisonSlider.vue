@@ -43,7 +43,7 @@
           </div>
         </div>
         <div class="text-xs text-muted-foreground">
-          <span v-if="zoom > 100">Drag to pan · </span>Scroll to zoom · Arrow keys move the divider
+          <span v-if="zoom > 100">Drag to pan · </span>Ctrl or ⌘ + scroll to zoom · Arrow keys move the divider
         </div>
       </div>
 
@@ -86,8 +86,9 @@
       class="relative mx-auto w-full select-none overflow-hidden rounded-lg bg-muted"
       :class="zoom > 100 ? 'cursor-grab active:cursor-grabbing' : 'cursor-ew-resize'"
       style="aspect-ratio: 3 / 2; max-width: calc(min(900px, 80svh) * 3 / 2);"
+      :style="{ touchAction: zoom > 100 ? 'none' : 'auto' }"
       @mousedown="handleMouseDown"
-      @wheel.prevent="handleWheel"
+      @wheel="handleWheel"
       @touchstart="handleTouchStart"
       @touchmove="handleTouchMove"
       @touchend="handleTouchEnd"
@@ -120,7 +121,7 @@
       <!-- Divider Line -->
       <div
         class="comparison-divider absolute top-0 bottom-0 w-0.5 bg-primary shadow-lg"
-        :style="{ left: `${position}%`, transform: 'translateX(-50%)', cursor: 'ew-resize' }"
+        :style="{ left: `${position}%`, transform: 'translateX(-50%)', cursor: 'ew-resize', touchAction: 'none' }"
         role="slider"
         tabindex="0"
         aria-label="Comparison divider"
@@ -227,7 +228,12 @@ const resetZoom = () => {
   panY.value = 0
 }
 
+// A plain scroll over the preview scrolls the page, so the page is never
+// trapped. Ctrl or Command with scroll zooms, and so does a trackpad pinch,
+// which browsers report as a wheel event with ctrlKey set.
 const handleWheel = (e: WheelEvent) => {
+  if (!e.ctrlKey && !e.metaKey) return
+  e.preventDefault()
   const delta = e.deltaY < 0 ? 50 : -50
   const newZoom = Math.max(100, Math.min(800, zoom.value + delta))
   if (newZoom === 100) {

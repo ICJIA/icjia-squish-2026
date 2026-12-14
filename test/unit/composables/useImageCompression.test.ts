@@ -310,6 +310,19 @@ describe('useImageCompression', () => {
       expect(global.Image).not.toHaveBeenCalled()
     })
 
+    it('sizes the worker cache to the device', async () => {
+      vi.stubGlobal('navigator', { ...navigator, deviceMemory: 2 })
+      let sent: { cachePixels?: number } = {}
+      reply = (w, msg) => {
+        sent = msg
+        queueMicrotask(() => w.onmessage!({ data: { id: msg.id, blob: createMockBlob(500, 'image/jpeg') } } as MessageEvent))
+      }
+
+      await composable.compressImage(mockJpgFile(), 75)
+
+      expect(sent.cachePixels).toBe(12_000_000)
+    })
+
     it('does not fall back to the main thread after the worker times out', async () => {
       vi.useFakeTimers()
       reply = () => {} // never answers

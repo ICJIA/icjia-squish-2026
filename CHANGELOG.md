@@ -45,6 +45,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Blue Team Assessment:** No server-side code, accounts, cookies or analytics. Input validated by type, byte size and pixel count. No `v-html`, `eval` or dynamic script loading. Every asset, including the worker, the service worker and the sample image, is same-origin, and `connect-src 'self'` means the page cannot contact any other host. A browser test now fails the build if any request leaves the site.
 
+### Accessibility Audit (axe-core 4.14.1) — 2026-12-14
+
+| Page and state | Desktop | Phone |
+|----------------|---------|-------|
+| Tool, empty | 0 | 0 |
+| Tool, picture loaded and an error showing | 0 (was 1: `color-contrast`) | 0 |
+| Technical details | 0 | 0 |
+
+Standards tested: WCAG 2.0, 2.1 and 2.2 A and AA, plus best practices. contrastcap passed all 201 text elements. Fixed by hand review, beyond what axe detects:
+
+- **WCAG 2.4.7:** focus ring on the drop zone.
+- **WCAG 2.2.1:** errors no longer vanish after 5 seconds.
+- **WCAG 3.3.1:** every error in a batch is listed.
+- **WCAG 4.1.3:** progress and completion are announced.
+- **Best practice:** the preview no longer captures the mouse wheel, and touch dragging on the divider no longer scrolls the page.
+
 ### Accessibility Audit (axe-core 4.14) — 2026-11-10
 
 | Page and state | Violations |
@@ -57,6 +73,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Standards tested: WCAG 2.0 A and AA, WCAG 2.1 A and AA, best practices. The comparison divider, which axe cannot assess, is now keyboard-operable.
 
 ---
+
+## [1.5.5] - 2026-12-14
+
+Accessibility fixes, and a worker cache sized to the device so phones do not run out of memory.
+
+### Fixed
+
+- **Phones:** the compression worker keeps fewer pictures open on phones and low-memory devices. It allows 12 megapixels at 2 GB or less and 24 megapixels at 4 GB or less, or on a touch device that does not report its memory. Desktop computers keep 80 megapixels. This closes the open low finding (L4) from the 1.5.4 security audit.
+- **Keyboard:** the drop zone shows a focus ring when its file picker has keyboard focus, and the sample button has one too (WCAG 2.4.7).
+- **Errors:** messages stay until dismissed or until the next batch, and every message in a batch is listed (WCAG 2.2.1, 3.3.1). Error text contrast rises from 2.8:1 to 5.6:1 (WCAG 1.4.3).
+- **Screen readers:** progress and completion are announced through an always-present status region (WCAG 4.1.3).
+- **Scrolling:** a plain scroll over the preview scrolls the page. Ctrl or ⌘ with scroll, or a trackpad pinch, zooms.
+- **Touch:** dragging the divider, or panning a zoomed picture, no longer scrolls the page.
+
+### Tests
+
+- 13 new unit tests (173 in all) and 4 new browser tests (29 in all), in `e2e/accessibility.spec.ts`: focus ring, scroll versus Ctrl-scroll, errors kept and listed, and the completion announcement.
 
 ## [1.5.4] - 2026-12-14
 

@@ -527,4 +527,59 @@ describe('ComparisonSlider', () => {
       expect(divider.attributes('aria-valuenow')).toBe('0')
     })
   })
+
+  // The preview must not trap the page: plain scrolling scrolls the page, and
+  // touch dragging on the divider must not also scroll it.
+  describe('scrolling and touch', () => {
+    const mountSlider = (props = {}) => mount(ComparisonSlider, {
+      props: { ...defaultProps, ...props },
+      global: { stubs: { UIcon: true, USlider: true } },
+    })
+    const preview = (wrapper: ReturnType<typeof mountSlider>) => wrapper.find('.select-none')
+    const zoomText = (wrapper: ReturnType<typeof mountSlider>) => wrapper.find('.tabular-nums').text()
+    // happy-dom's WheelEvent ignores modifier keys, so they are set by hand.
+    const wheel = (mods: { ctrlKey?: boolean, metaKey?: boolean } = {}) => {
+      const event = new WheelEvent('wheel', { deltaY: -100, cancelable: true })
+      Object.defineProperty(event, 'ctrlKey', { value: !!mods.ctrlKey })
+      Object.defineProperty(event, 'metaKey', { value: !!mods.metaKey })
+      return event
+    }
+
+    it('lets a plain scroll over the preview scroll the page', async () => {
+      const wrapper = mountSlider()
+      const event = wheel()
+      preview(wrapper).element.dispatchEvent(event)
+      await flushPromises()
+
+      expect(event.defaultPrevented).toBe(false)
+      expect(zoomText(wrapper)).toBe('100%')
+    })
+
+    it('zooms with Ctrl or Command and scroll, or a trackpad pinch', async () => {
+      const wrapper = mountSlider()
+      const ctrl = wheel({ ctrlKey: true })
+      preview(wrapper).element.dispatchEvent(ctrl)
+      await flushPromises()
+      expect(ctrl.defaultPrevented).toBe(true)
+      expect(zoomText(wrapper)).toBe('150%')
+
+      const meta = wheel({ metaKey: true })
+      preview(wrapper).element.dispatchEvent(meta)
+      await flushPromises()
+      expect(zoomText(wrapper)).toBe('200%')
+    })
+
+    it('says how to zoom', () => {
+      expect(mountSlider().text()).toContain('Ctrl or ⌘ + scroll to zoom')
+    })
+
+    it('stops the page scrolling only while the divider is dragged, or the picture is zoomed', async () => {
+      const wrapper = mountSlider()
+      expect(wrapper.find('.comparison-divider').attributes('style')).toContain('touch-action: none')
+      expect(preview(wrapper).attributes('style')).not.toContain('touch-action: none')
+
+      const zoomed = mountSlider({ defaultZoom: 200 })
+      expect(preview(zoomed).attributes('style')).toContain('touch-action: none')
+    })
+  })
 })
