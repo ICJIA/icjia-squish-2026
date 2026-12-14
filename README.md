@@ -237,7 +237,7 @@ A push to `main` triggers a production deploy. Pull requests get a Deploy Previe
 
 ## Security and accessibility audits
 
-> Last audited: 2026-11-10, for releases 1.5.0 and 1.5.1. Details of every finding are in [CHANGELOG.md](CHANGELOG.md).
+> Last audited: 2026-11-10, for releases 1.5.0 and 1.5.1; dependency advisories cleared 2026-12-14 in 1.5.2. Details of every finding are in [CHANGELOG.md](CHANGELOG.md).
 
 ### Security (red team / blue team)
 
@@ -259,7 +259,7 @@ A push to `main` triggers a production deploy. Pull requests get a Deploy Previe
 | L4 | Low | Moving the quality slider quickly could let an older compression overwrite a newer one, and released a result's memory while it was still displayed. | **Fixed.** Each recompression run is numbered; stale results are discarded. |
 | L5 | Low | No `Cross-Origin-Opener-Policy` or `Cross-Origin-Resource-Policy`; the CSP lacked `upgrade-insecure-requests`. | **Fixed.** All three added; `Permissions-Policy` widened. |
 | I1 | Info | `script-src` and `style-src` allow `'unsafe-inline'`. | **Accepted.** Nuxt's static pages carry an inline hydration script. The site renders no user-supplied HTML (no `v-html`), and `connect-src 'self'` leaves an injected script nowhere to send data. |
-| I2 | Info | The 10 remaining advisories: glob and minimatch inside build and test tools, deepmerge inside the service-worker build tool, and esbuild inside the font tooling that Nuxt UI brings in. | **Accepted for now.** All are build-time or test-time tools with no fixed release available through their parent packages yet. The Nuxt UI form-component advisory present in 1.5.0 was cleared in 1.5.1 by moving to Nuxt UI 4. |
+| I2 | Info | The 10 advisories left after 1.5.1, plus the 34 Dependabot alerts that followed (tar, glob, minimatch, cross-spawn, ws, terser, node-forge, esbuild), all inside build and test tools. | **Fixed in 1.5.2.** Patched versions came through updated parent packages, plus scoped Yarn `resolutions` where a parent has not released a fix yet. `yarn audit` reports 0. |
 | I3 | Info | New in 1.5.0: a service worker and a ZIP writer, both of which are new attack surface. | **Reviewed.** The service worker is same-origin only, caches only the site's own files, and needs no CSP change. File names written into a ZIP have folders and control characters removed, so an entry cannot be extracted outside its folder. |
 
 **Blue team assessment.** The site is static files with no server-side code, no accounts, no cookies and no analytics. Input is validated by type, byte size and pixel count. No `v-html`, `eval` or dynamic script loading is used. The worker, the service worker and every asset are same-origin. Using Squish contacts no host other than the site itself, and that is now enforced by a test.

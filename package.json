@@ -1,6 +1,6 @@
 {
   "name": "nuxt-squish-app",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -46,6 +46,13 @@
     "typescript": "^5.7.3",
     "vitest": "^4",
     "vitest-canvas-mock": "^0.3.0",
-    "vue-tsc": "^2.2.0"
+    "vue-tsc": "^3"
+  },
+  "resolutions": {
+    "**/@mapbox/node-pre-gyp/tar": "^8.1.8",
+    "**/js-beautify/glob": "^14.0.9",
+    "**/editorconfig/minimatch": "^11.0.13",
+    "**/readdir-glob/minimatch": "^11.0.13",
+    "**/workbox-build/glob": "^14.0.9"
   }
 }

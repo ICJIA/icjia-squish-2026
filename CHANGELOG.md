@@ -34,6 +34,21 @@ Standards tested: WCAG 2.0 A and AA, WCAG 2.1 A and AA, best practices. The comp
 
 ---
 
+## [1.5.2] - 2026-12-14
+
+Clears every open Dependabot alert. No change to behaviour or appearance.
+
+### Security
+
+- Closes 34 Dependabot alerts (27 high, 5 moderate, 2 low). All were in build-time or test-time tools, and none is shipped to visitors. `yarn audit` now reports 0 vulnerabilities, down from 10.
+- Lockfile refreshed within the existing ranges: cross-spawn 7.1.2, ws 8.23.2, node-forge 1.4.5, terser 5.51.4, esbuild 0.28.2, Nuxt 4.7.1 and Vite 8.4.3. Vite 8.4 is not affected by the dev-server advisory GHSA-p4f5-76q4-ffq7.
+- `vue-tsc` 2 → 3, which removes its old copy of minimatch.
+- Scoped Yarn `resolutions` for parents that have not released a fix yet: tar 8.1.8 under `@mapbox/node-pre-gyp`; glob 14.0.9 under `workbox-build` and `js-beautify`; minimatch 11.0.13 under `editorconfig` and `readdir-glob`. ESLint keeps its own minimatch 3, which is not affected.
+
+### Notes
+
+- glob 11 does not work with minimatch 11. With only minimatch forced, the service worker's precache list fell to 4 files and the offline browser test failed. `workbox-build` now uses glob 14, and the precache list is back to its full size.
+
 ## [1.5.1] - 2026-11-10
 
 Completes the dependency work that 1.5.0 left open. No change to behaviour or appearance.
