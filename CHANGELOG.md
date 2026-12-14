@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > These summaries are updated each time a full audit is run.
 
+### Security Audit (Red/Blue Team) — 2026-12-14, second pass
+
+| Severity | Found | Fixed | Open, mitigated or accepted | Details |
+|----------|-------|-------|-----------------------------|---------|
+| Critical | 0 | — | 0 | — |
+| High | 0 | — | 0 | — |
+| Medium | 1 | 1 | 0 | Overlapping compressions could keep an older result than the one shown, so a download could differ from the preview |
+| Low | 4 | 3 | 1 | Quality no longer reset on drop; results of removed pictures released and Clear all stops a batch; worker no longer keeps released pictures. Open: worker cache size on phones |
+| Informational | 8 | — | 8 | `'unsafe-inline'`; scoped resolutions; public `nitro.json`; build-time JSON-LD; no queue cap; HSTS `preload`; no Dependabot updates for pinned actions; no ZIP64 |
+
+**Blue Team Assessment:** All headers, including on the 404 page, match `netlify.toml`. The service worker caches only same-origin files. Git history holds no secrets. CI uses a read-only token on `pull_request` with a frozen lockfile. `yarn audit` and Dependabot both report 0.
+
 ### Security Audit (Red/Blue Team) — 2026-12-14
 
 | Severity | Found | Fixed | Mitigated or accepted | Details |
@@ -45,6 +57,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Standards tested: WCAG 2.0 A and AA, WCAG 2.1 A and AA, best practices. The comparison divider, which axe cannot assess, is now keyboard-operable.
 
 ---
+
+## [1.5.4] - 2026-12-14
+
+Fixes how results are kept when compressions overlap, followed by a second full red/blue team audit (in the README).
+
+### Fixed
+
+- A picture being compressed twice at once (added just before a quality change, for example) now keeps only the newest result. Before, an older result could arrive later and replace it, so the downloaded file could have been compressed at different settings from those shown. Every result is written in one place (`storeResult`), and each request carries a version number.
+- Dropping or choosing files no longer resets the quality to 75%; that happens only when your files replace the sample. A picture already compressed at the current settings is not compressed again.
+- Removing a picture while it compresses releases its result. Clear all stops a batch in progress, so the rest of the batch no longer appears afterwards.
+- The compression worker does not keep a picture released while its job was running. The technical-details demo releases its picture when you leave the page.
+- The spinner stays until both adding and recompressing have finished, when they overlap.
+
+### Tests
+
+- 14 new unit tests: results arriving out of order, quality kept on drop, no repeated work, removal and Clear all during compression, and a new test file that runs the worker script itself. 160 in all.
 
 ## [1.5.3] - 2026-12-14
 

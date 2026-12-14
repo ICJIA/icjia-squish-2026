@@ -7,6 +7,13 @@
 const cache = new Map(); // key -> ImageBitmap, oldest first
 let cachedPixels = 0;
 
+// A release can arrive while a job for the same picture is still running. These
+// counters let the job see that, so it does not keep a picture the page has
+// already let go of. `releasesOf` counts releases per picture, `releasesOfAll`
+// counts releases of everything.
+const releasesOf = new Map(); // key -> number
+let releasesOfAll = 0;
+
 function forget(key) {
   const bitmap = cache.get(key);
   if (!bitmap) return;
@@ -41,12 +48,23 @@ self.onmessage = async (e) => {
   const msg = e.data;
 
   if (msg.type === 'release') {
-    if (msg.key) forget(msg.key);
-    else for (const key of [...cache.keys()]) forget(key);
+    if (msg.key) {
+      forget(msg.key);
+      releasesOf.set(msg.key, (releasesOf.get(msg.key) || 0) + 1);
+    }
+    else {
+      for (const key of [...cache.keys()]) forget(key);
+      releasesOf.clear();
+      releasesOfAll++;
+    }
     return;
   }
 
   const { id, key, file, quality, format, maxPixels, maxDimension, cachePixels } = msg;
+  const startReleases = releasesOf.get(key) || 0;
+  const startReleasesOfAll = releasesOfAll;
+  const releasedSinceStart = () =>
+    releasesOfAll !== startReleasesOfAll || (releasesOf.get(key) || 0) !== startReleases;
   let bitmap;
   let kept = false;
   try {
@@ -78,7 +96,7 @@ self.onmessage = async (e) => {
     const blob = await canvas.convertToBlob({ type: format, quality: q });
     self.postMessage({ id, blob, width, height });
 
-    if (!kept) kept = remember(key, bitmap, cachePixels || 0);
+    if (!kept && !releasedSinceStart()) kept = remember(key, bitmap, cachePixels || 0);
   } catch (err) {
     self.postMessage({ id, error: err && err.message ? err.message : 'Compression failed' });
   } finally {
