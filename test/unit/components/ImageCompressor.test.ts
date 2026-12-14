@@ -313,6 +313,140 @@ describe('ImageCompressor', () => {
     })
   })
 
+  // Several compressions of one picture can be in flight at once (a new
+  // picture, then a quality change). Only the newest may land, and every
+  // result that does not land must have its blob URL released.
+  describe('results arriving out of order', () => {
+    interface Result { blob: Blob, url: string, format: string }
+    interface Vm {
+      images: Array<{ id: string, compressedUrl: string | null }>
+      quality: number
+      isCompressing: boolean
+      removeImage: (id: string) => void
+      clearAll: () => void
+    }
+
+    const deferred = () => {
+      let resolve!: (r: Result) => void
+      const promise = new Promise<Result>((r) => {
+        resolve = r
+      })
+      return { promise, resolve }
+    }
+    const result = (url: string): Result => ({ blob: createMockBlob(500, 'image/jpeg'), url, format: 'image/jpeg' })
+    const debounce = () => new Promise(resolve => setTimeout(resolve, 250))
+
+    // Unmount each wrapper so a debounced recompression cannot leak into the next test.
+    const mounted: Array<ReturnType<typeof mount>> = []
+    const mountIt = () => {
+      const wrapper = mount(ImageCompressor, { global: { stubs } })
+      mounted.push(wrapper)
+      return wrapper
+    }
+    afterEach(() => {
+      mounted.splice(0).forEach(w => w.unmount())
+    })
+
+    const drop = async (wrapper: ReturnType<typeof mount>, files: File[]) => {
+      await wrapper.find('[class*="border-dashed"]').trigger('drop', { dataTransfer: { files } })
+    }
+
+    it('keeps the quality the user chose when pictures are dropped', async () => {
+      const wrapper = mountIt()
+      const vm = wrapper.vm as unknown as Vm
+      vm.quality = 40
+      await flushPromises()
+
+      const file = mockJpgFile()
+      await drop(wrapper, [file])
+      await flushPromises()
+
+      expect(mockCompressImage).toHaveBeenCalledWith(file, 40, 'original', { maxDimension: 0 })
+    })
+
+    it('does not recompress a picture already compressed at the current settings', async () => {
+      const wrapper = mountIt()
+      const vm = wrapper.vm as unknown as Vm
+      const a = mockJpgFile('a.jpg')
+      const b = mockJpgFile('b.jpg')
+      await drop(wrapper, [a])
+      await flushPromises()
+
+      // B arrives after the change and is compressed at 50 straight away, so
+      // the recompression that follows only needs to redo A.
+      vm.quality = 50
+      await drop(wrapper, [b])
+      await flushPromises()
+      await debounce()
+      await flushPromises()
+
+      expect(mockCompressImage.mock.calls.map(c => [c[0], c[1]])).toEqual([[a, 75], [b, 50], [a, 50]])
+    })
+
+    it('keeps the newest result when an older one arrives later, and releases the older one', async () => {
+      const first = deferred()
+      const second = deferred()
+      mockCompressImage.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+
+      const wrapper = mountIt()
+      const vm = wrapper.vm as unknown as Vm
+      await drop(wrapper, [mockJpgFile()])
+      await flushPromises()
+
+      vm.quality = 50
+      await flushPromises()
+      await debounce()
+      expect(mockCompressImage).toHaveBeenCalledTimes(2)
+
+      second.resolve(result('blob:new'))
+      await flushPromises()
+      first.resolve(result('blob:old'))
+      await flushPromises()
+
+      expect(vm.images[0]!.compressedUrl).toBe('blob:new')
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:old')
+      expect(URL.revokeObjectURL).not.toHaveBeenCalledWith('blob:new')
+      expect(vm.isCompressing).toBe(false)
+    })
+
+    it('releases the result of a picture removed while it was compressing', async () => {
+      const pending = deferred()
+      mockCompressImage.mockReturnValueOnce(pending.promise)
+
+      const wrapper = mountIt()
+      const vm = wrapper.vm as unknown as Vm
+      await drop(wrapper, [mockJpgFile()])
+      await flushPromises()
+
+      vm.removeImage(vm.images[0]!.id)
+      pending.resolve(result('blob:late'))
+      await flushPromises()
+
+      expect(vm.images).toHaveLength(0)
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:late')
+      expect(wrapper.text()).not.toContain('Failed to compress')
+    })
+
+    it('stops adding the rest of a batch after Clear all', async () => {
+      const pending = deferred()
+      mockCompressImage.mockReturnValueOnce(pending.promise)
+
+      const wrapper = mountIt()
+      const vm = wrapper.vm as unknown as Vm
+      await drop(wrapper, [mockJpgFile('a.jpg'), mockJpgFile('b.jpg')])
+      await flushPromises()
+
+      vm.clearAll()
+      pending.resolve(result('blob:a'))
+      await flushPromises()
+
+      expect(vm.images).toHaveLength(0)
+      expect(mockCompressImage).toHaveBeenCalledTimes(1)
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:a')
+      expect(vm.isCompressing).toBe(false)
+    })
+  })
+
   describe('accessibility', () => {
     it('should have aria-label on file input', () => {
       const wrapper = mount(ImageCompressor, { global: { stubs } })

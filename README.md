@@ -237,9 +237,52 @@ A push to `main` triggers a production deploy. Pull requests get a Deploy Previe
 
 ## Security and accessibility audits
 
-> Last audited: 2026-12-14, for release 1.5.3. Earlier audits are kept below for history. Details of every finding are in [CHANGELOG.md](CHANGELOG.md).
+> Last audited: 2026-12-14, for release 1.5.4 (a full second pass after the 1.5.3 audit). Earlier audits are kept below for history. Details of every finding are in [CHANGELOG.md](CHANGELOG.md).
 
 ### Security (red team / blue team)
+
+#### 2026-12-14 (second pass) — release 1.5.4
+
+A full repeat of the audit after the compression pipeline was reworked. Besides the new code, the red team covered:
+
+- **Published files:** everything in `dist/`, the 404 page, `_headers`, `_redirects`, `robots.txt`, `llms.txt` and `nitro.json`.
+- **Offline cache:** the service worker's precache and runtime cache.
+- **Repository and CI:** git history for secrets, the CI trigger and token, and the lockfile.
+
+The blue team checked each defence against the code, the build output and the live site.
+
+| Severity | Found | Fixed | Open, mitigated or accepted |
+|----------|-------|-------|-----------------------------|
+| Critical | 0 | 0 | 0 |
+| High | 0 | 0 | 0 |
+| Medium | 1 | 1 | 0 |
+| Low | 4 | 3 | 1 |
+| Informational | 8 | 0 | 8 |
+
+| # | Severity | Finding | Outcome |
+|---|----------|---------|---------|
+| M1 | Medium | **A download could differ from what the page showed.** Adding a picture and changing a setting could compress the same picture twice at once, and whichever finished last was kept. An older result could replace a newer one, so the file downloaded was compressed at settings other than those on screen, and the result it replaced was never released from memory. | **Fixed.** Every result now goes through one function, `storeResult`, and each request gets a version number. Only the latest request's result is kept; any other result is discarded and its memory released, as is the result it replaces. Unit-tested with results arriving out of order. |
+| L1 | Low | **Your quality setting was lost on every drop.** Dropping or choosing files reset quality to 75%, so pictures already in the list were silently recompressed at a setting you had not chosen. | **Fixed.** Quality goes back to 75% only when your files replace the sample, which is shown at 30%. Otherwise your setting stays, and a picture already compressed at the current settings is not redone. Unit-tested. |
+| L2 | Low | **Removing a picture mid-compression left its result in memory, and Clear all did not stop a batch.** Pictures still waiting to be added appeared again after Clear all. | **Fixed.** A result for a picture that is gone is released. Clear all ends the batch in progress, and failures for removed pictures are no longer reported. Unit-tested. |
+| L3 | Low | **The worker could keep a picture the page had released.** A release that arrived while a job was running was undone when the job finished and cached the picture again. The technical-details page never released its demo picture at all. Each can hold up to 80 megapixels (about 320 MB) of decoded image. | **Fixed.** The worker counts releases and does not cache a picture released while its job ran. The demo releases its picture when the page closes. The worker script now has its own unit tests. |
+| L4 | Low | **The worker cache is the same size on every device.** 80 megapixels (about 320 MB), plus the full-size previews, may exceed what mobile Safari allows a tab, and it then reloads the page. | **Open.** At worst visitors crash only their own tab, and no data is lost or exposed. Recommended next: size the cache from `navigator.deviceMemory` or the screen size. |
+| I1 | Info | `script-src` and `style-src` allow `'unsafe-inline'`. | **Accepted** (unchanged). Required by Nuxt's inline hydration script. No user-supplied HTML is rendered, and `connect-src 'self'` leaves an injected script nowhere to send data. |
+| I2 | Info | Yarn `resolutions` force newer tar, glob and minimatch than their parents ask for. | **Mitigated** (unchanged). Each is scoped to one parent and covered by the offline browser test. Remove each once its parent ships a fixed range. |
+| I3 | Info | `nitro.json` is published, showing the Nuxt and Nitro versions and the build time. | **Accepted.** The project is open source, so its versions are public anyway. The file contains no configuration or secrets (`"config": {}`). |
+| I4 | Info | The JSON-LD block is written with `innerHTML` from `JSON.stringify`. | **Accepted** (unchanged). The data is fixed at build time and contains no user input. |
+| I5 | Info | No limit on how many pictures can be queued at once. | **Accepted** (unchanged). Each is capped at 50 MB and 100 megapixels, so at worst visitors can exhaust only their own tab. |
+| I6 | Info | `Strict-Transport-Security` includes `preload`, which has no effect on a subdomain. | **Accepted** (unchanged). Harmless. |
+| I7 | Info | The CI actions are pinned to commit SHAs, but nothing proposes updates to them: there is no `.github/dependabot.yml`. | **Accepted for now.** Pinning stops a moved tag from running new code. Add a monthly `github-actions` entry in `.github/dependabot.yml` to get update pull requests. |
+| I8 | Info | The ZIP writer has no ZIP64 support, so an archive over 4 GB would come out corrupt. | **Accepted.** A browser cannot allocate a buffer that large, so building the ZIP fails first and the page says so. Compressed pictures are far smaller in practice. |
+
+**Blue team verification (2026-12-14, second pass).**
+
+- **Results:** every write of a compression result goes through `storeResult`, and results that are no longer wanted are released. 160 unit tests (14 new) and 25 browser tests pass.
+- **Worker cache:** the worker script is now unit-tested directly. It keeps a picture between quality changes, never keeps one released during a job, and still keeps a picture opened again after a release.
+- **Live site:** the 404 page and every other page send the full header set. `_headers` sets only caching and `noindex` rules, and `_redirects` only serves the 404 page. The service worker precaches the site's own files, and its one runtime rule caches only the same-origin sample picture.
+- **Repository:** git history holds no `.env`, key or credential files and no hard-coded tokens. No build output (`dist/`, `.nuxt/`, `test-results/`) is tracked.
+- **CI:** it runs on `pull_request` (not `pull_request_target`) with a read-only token and no secrets, and installs with `--frozen-lockfile`.
+- **Dependencies:** `yarn audit` reports 0 vulnerabilities and GitHub shows 0 open Dependabot alerts. Vite is 8.4.3, which GHSA-p4f5-76q4-ffq7 does not affect.
 
 #### 2026-12-14 — release 1.5.3
 

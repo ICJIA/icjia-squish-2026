@@ -415,8 +415,76 @@ const compressionProgressText = computed(() => {
 /** True when at least one picture is being saved as PNG, which ignores the quality slider. */
 const hasLosslessOutput = computed(() => images.value.some(img => img.compressedBlob && img.outputFormat === 'image/png'))
 
-/** Compress with the current quality, format and size settings. */
-const compress = (file: File) => compressImage(file, quality.value, outputFormat.value, { maxDimension: maxDimension.value })
+/** The settings a compression uses, as one comparable string. */
+const currentSettings = () => `${quality.value}|${outputFormat.value}|${maxDimension.value}`
+
+/**
+ * The latest compression asked for, per picture. Every request gets a new
+ * version, and only the result of the latest version is kept: a quality change
+ * and a newly added picture can both be compressing the same picture, and
+ * their results can arrive in either order. Not reactive: nothing renders it.
+ */
+const latest = new Map<string, { version: number, settings: string }>()
+let nextVersion = 0
+
+/**
+ * Compress a picture with the current settings, and keep the result if it is
+ * still wanted. Returns the error if this request failed and still matters:
+ * a picture removed meanwhile, or already being redone with newer settings,
+ * has nothing to report.
+ */
+const compressAndStore = async (id: string, file: File): Promise<unknown> => {
+  const request = { version: ++nextVersion, settings: currentSettings() }
+  latest.set(id, request)
+  try {
+    const { blob, url, format } = await compressImage(file, quality.value, outputFormat.value, { maxDimension: maxDimension.value })
+    storeResult(id, request.version, blob, url, format)
+    return null
+  }
+  catch (error) {
+    if (!isCurrent(id, request.version)) return null
+    // Forget the settings, so the next recompression tries this picture again.
+    latest.set(id, { version: request.version, settings: '' })
+    return error
+  }
+}
+
+/**
+ * Write a result to its picture, or release it. A result is dropped (and its
+ * blob URL released) when the picture is gone or a newer request has been
+ * made for it. The result it replaces is released here too.
+ */
+const storeResult = (id: string, version: number, blob: Blob, url: string, format: string) => {
+  const image = images.value.find(img => img.id === id)
+  if (!image || latest.get(id)?.version !== version) {
+    URL.revokeObjectURL(url)
+    return
+  }
+  if (image.compressedUrl && image.compressedUrl !== url)
+    URL.revokeObjectURL(image.compressedUrl)
+  image.compressedBlob = blob
+  image.compressedSize = blob.size
+  image.compressedUrl = url
+  image.outputFormat = format
+}
+
+/** Whether an error belongs to the latest request for a picture still in the list. */
+const isCurrent = (id: string, version: number) =>
+  latest.get(id)?.version === version && images.value.some(img => img.id === id)
+
+// processFiles and recompressAll can overlap; the spinner stays until both finish.
+let activeJobs = 0
+const beginJob = () => {
+  activeJobs++
+  isCompressing.value = true
+}
+const endJob = () => {
+  activeJobs = Math.max(0, activeJobs - 1)
+  if (activeJobs === 0) isCompressing.value = false
+}
+
+/** Clear all bumps this, so a batch that is still being added stops. */
+let session = 0
 
 const qualityTier = computed(() => {
   if (quality.value >= 50) return 'good'
@@ -442,6 +510,16 @@ const handleDragLeave = () => {
   isDragging.value = false
 }
 
+/**
+ * The sample is shown at a low demo quality. The user's own pictures replace
+ * it and start at the default quality; otherwise the quality they chose stays.
+ */
+const replaceSample = () => {
+  if (!isSampleImage.value) return
+  clearAll()
+  quality.value = QUALITY_DEFAULT
+}
+
 const handleDrop = async (e: DragEvent) => {
   e.preventDefault()
   isDragging.value = false
@@ -449,9 +527,7 @@ const handleDrop = async (e: DragEvent) => {
   // message instead of being silently ignored.
   const files = Array.from(e.dataTransfer?.files || [])
   if (files.length > 0) {
-    if (isSampleImage.value) clearAll()
-    isSampleImage.value = false
-    quality.value = QUALITY_DEFAULT
+    replaceSample()
     await processFiles(files)
   }
 }
@@ -460,9 +536,7 @@ const handleFileSelect = async (e: Event) => {
   const input = e.target as HTMLInputElement
   const files = Array.from(input.files || [])
   if (files.length > 0) {
-    if (isSampleImage.value) clearAll()
-    isSampleImage.value = false
-    quality.value = QUALITY_DEFAULT
+    replaceSample()
     await processFiles(files)
   }
   input.value = ''
@@ -479,11 +553,13 @@ const showError = (message: string) => {
 }
 
 const processFiles = async (files: File[]) => {
-  isCompressing.value = true
+  const batch = session
+  beginJob()
   compressionTotal.value = files.length
   compressionCurrent.value = 0
 
   for (const file of files) {
+    if (batch !== session) break
     compressionCurrent.value++
 
     // Refuse a file that is too large or of an unsupported type before it is
@@ -511,20 +587,8 @@ const processFiles = async (files: File[]) => {
     images.value.push(newImage)
     if (!selectedImageId.value)
       selectedImageId.value = id
-    try {
-      const { blob, url, format } = await compress(file)
-      const idx = images.value.findIndex(img => img.id === id)
-      if (idx !== -1) {
-        const image = images.value[idx]
-        if (image) {
-          image.compressedBlob = blob
-          image.compressedSize = blob.size
-          image.compressedUrl = url
-          image.outputFormat = format
-        }
-      }
-    }
-    catch (error) {
+    const error = await compressAndStore(id, file)
+    if (error && batch === session) {
       console.error('Compression failed:', error)
       const msg = error instanceof FileTooLargeError || error instanceof UnsupportedTypeError || error instanceof DimensionsTooLargeError || error instanceof CannotDecodeError
         ? error.message
@@ -534,40 +598,35 @@ const processFiles = async (files: File[]) => {
       removeImage(id)
     }
   }
-  isCompressing.value = false
+  endJob()
   compressionCurrent.value = 0
   compressionTotal.value = 0
 }
 
-// Each run gets a number. Moving the slider again starts a newer run, and an
-// older run that is still working must not overwrite the newer run's results.
+// Each run gets a number, so a run overtaken by a newer one stops early.
+// Which result is kept is decided per picture, in storeResult.
 let recompressRun = 0
 
 const recompressAll = async () => {
   const run = ++recompressRun
-  isCompressing.value = true
-  for (const img of [...images.value]) {
-    try {
-      const { blob, url, format } = await compress(img.originalFile)
-      if (run !== recompressRun || !images.value.some(i => i.id === img.id)) {
-        URL.revokeObjectURL(url)
-        if (run !== recompressRun) return
-        continue
+  beginJob()
+  try {
+    for (const img of [...images.value]) {
+      if (run !== recompressRun) return
+      // Skip a picture that is gone, or whose latest request already used
+      // these settings (such as one added after the settings changed).
+      if (!images.value.some(i => i.id === img.id)) continue
+      if (latest.get(img.id)?.settings === currentSettings()) continue
+      const error = await compressAndStore(img.id, img.originalFile)
+      if (error) {
+        console.error('Recompression failed:', error)
+        showError('Failed to recompress images. Please try again.')
       }
-      // Release the previous result only once its replacement is ready.
-      if (img.compressedUrl)
-        URL.revokeObjectURL(img.compressedUrl)
-      img.compressedBlob = blob
-      img.compressedSize = blob.size
-      img.compressedUrl = url
-      img.outputFormat = format
-    }
-    catch (error) {
-      console.error('Recompression failed:', error)
-      showError('Failed to recompress images. Please try again.')
     }
   }
-  if (run === recompressRun) isCompressing.value = false
+  finally {
+    endJob()
+  }
 }
 
 const downloadName = (img: CompressedImage) =>
@@ -614,8 +673,7 @@ const handlePaste = async (e: ClipboardEvent) => {
   const files = Array.from(e.clipboardData?.files || []).filter(f => f.type.startsWith('image/'))
   if (files.length === 0) return
   e.preventDefault()
-  if (isSampleImage.value) clearAll()
-  isSampleImage.value = false
+  replaceSample()
   await processFiles(files)
 }
 
@@ -627,6 +685,7 @@ const removeImage = (id: string) => {
     if (img.compressedUrl)
       URL.revokeObjectURL(img.compressedUrl)
   }
+  latest.delete(id)
   images.value = images.value.filter(i => i.id !== id)
   if (selectedImageId.value === id)
     selectedImageId.value = images.value[0]?.id || null
@@ -639,6 +698,8 @@ const clearAll = () => {
       URL.revokeObjectURL(img.compressedUrl)
   })
   images.value = []
+  latest.clear()
+  session++
   selectedImageId.value = null
   isSampleImage.value = false
   releaseImage()

@@ -161,7 +161,7 @@ const SPOTS = [
   { label: 'the sky', x: 0.78, y: 0.12 },
 ]
 
-const { compressImage, formatSize, getSavings } = useImageCompression()
+const { compressImage, releaseImage, formatSize, getSavings } = useImageCompression()
 
 const quality = ref(QUALITY_DEFAULT)
 const status = ref<'loading' | 'ready' | 'failed'>('loading')
@@ -276,6 +276,8 @@ onMounted(async () => {
 
 onUnmounted(() => {
   run++
+  // Let the worker drop its decoded copy of the demo picture.
+  if (originalFile) releaseImage(originalFile)
   if (originalUrl.value) URL.revokeObjectURL(originalUrl.value)
   if (compressedUrl.value) URL.revokeObjectURL(compressedUrl.value)
 })
