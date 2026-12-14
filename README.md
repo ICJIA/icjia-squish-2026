@@ -237,9 +237,45 @@ A push to `main` triggers a production deploy. Pull requests get a Deploy Previe
 
 ## Security and accessibility audits
 
-> Last audited: 2026-11-10, for releases 1.5.0 and 1.5.1; dependency advisories cleared 2026-12-14 in 1.5.2. Details of every finding are in [CHANGELOG.md](CHANGELOG.md).
+> Last audited: 2026-12-14, for release 1.5.3. Earlier audits are kept below for history. Details of every finding are in [CHANGELOG.md](CHANGELOG.md).
 
 ### Security (red team / blue team)
+
+#### 2026-12-14 — release 1.5.3
+
+The red team tried to make the page freeze, leak data, write files outside the download folder, disguise a download's type, load code from elsewhere, and tamper with the build. The blue team checked each defence against the code, the build output and the live site.
+
+| Severity | Found | Fixed | Mitigated or accepted |
+|----------|-------|-------|-----------------------|
+| Critical | 0 | 0 | 0 |
+| High | 0 | 0 | 0 |
+| Medium | 1 | 1 | 0 |
+| Low | 2 | 2 | 0 |
+| Informational | 6 | 0 | 6 |
+
+| # | Severity | Finding | Outcome |
+|---|----------|---------|---------|
+| M1 | Medium | **A hostile picture could freeze the page.** When the compression worker timed out (60 seconds) or crashed, the same picture was retried on the main thread. A file crafted to stall the image decoder would then lock up the whole tab, and every other picture waiting in the worker was retried there too. | **Fixed.** A timed-out or crashed worker now fails the picture with an error ("Failed to compress … Please try again.") and the picture is removed. Ordinary worker errors, such as a format the worker cannot open, still fall back to the main thread. Unit tests cover the timeout, the crash and the remaining fallback. |
+| L1 | Low | **A file name could disguise a download's type.** Right-to-left override (U+202E) and zero-width characters were kept in download and ZIP names, so `photo\u202Egpj.exe…` could display as a different extension. The real extension was always `.jpg`, `.png` or `.webp`. | **Fixed.** Bidi controls and invisible formatting characters are removed from every output name, for single downloads as well as ZIP entries. Unit-tested. |
+| L2 | Low | **CI actions were referenced by movable tags** (`actions/checkout@v4` and others), so a compromised tag would run new code in CI. | **Fixed.** All three actions are pinned to full commit SHAs, with the version in a comment. The workflow token is still read-only. |
+| I1 | Info | `script-src` and `style-src` allow `'unsafe-inline'`. | **Accepted** (unchanged). Nuxt's static pages carry an inline hydration script. No user-supplied HTML is rendered, and `connect-src 'self'` leaves an injected script nowhere to send data. |
+| I2 | Info | Yarn `resolutions` force newer tar, glob and minimatch under parents that ask for older ones. A forced version can break a parent silently: forcing minimatch 11 under glob 11 emptied the offline cache during 1.5.2. | **Mitigated.** Every forced version is scoped to one parent. The offline browser test catches the failure seen in 1.5.2. Remove each resolution once its parent ships a fixed range. |
+| I3 | Info | The JSON-LD block in `<head>` is written with `innerHTML` from `JSON.stringify`, which does not escape `</script>`. | **Accepted.** The data is fixed at build time (`app/utils/structuredData.ts`) and contains no user input. |
+| I4 | Info | No limit on how many pictures can be queued at once. | **Accepted.** Each picture is capped at 50 MB and 100 megapixels, so at worst visitors can exhaust only their own tab. |
+| I5 | Info | `Strict-Transport-Security` includes `preload`, which has no effect on a subdomain (`squish.icjia.app`). | **Accepted.** Harmless; HTTPS is still enforced by the header itself. |
+| I6 | Info | Vite dev-server advisory GHSA-p4f5-76q4-ffq7 (critical, network-exposed dev servers). | **Not affected.** The only Vite in the lockfile is 8.4.3; 8.4.0 and later are not affected. |
+
+**Blue team verification (2026-12-14).**
+
+- The live site (`squish.icjia.app`) sends exactly the headers in `netlify.toml`: the CSP names no third-party host, plus HSTS, `X-Frame-Options: DENY`, `nosniff`, COOP, CORP, `Referrer-Policy` and `Permissions-Policy`.
+- `sw.js` is served `must-revalidate`, and the service worker uses `autoUpdate` with `skipWaiting`, so a fix reaches visitors on their next visit.
+- Icons are compiled in (`provider: 'none'`, `fallbackToApi: false`). The Iconify API addresses left in the bundle are never called, and `connect-src 'self'` would block them.
+- No `v-html`, `eval`, `new Function` or `document.write` in the app. Every external link uses `rel="noopener noreferrer"`. No source maps are published.
+- ZIP entry names drop folders, control characters, leading dots and bidi characters. The local test server refuses paths outside `dist/`.
+- `yarn audit` reports 0 vulnerabilities, and GitHub shows 0 open Dependabot alerts.
+- CI runs lint, type check, 151 unit tests and 25 browser tests against `dist/` served with the production headers.
+
+#### 2026-11-10 — releases 1.5.0 to 1.5.2
 
 | Severity | Found | Fixed | Mitigated or accepted |
 |----------|-------|-------|-----------------------|
@@ -262,7 +298,7 @@ A push to `main` triggers a production deploy. Pull requests get a Deploy Previe
 | I2 | Info | The 10 advisories left after 1.5.1, plus the 34 Dependabot alerts that followed (tar, glob, minimatch, cross-spawn, ws, terser, node-forge, esbuild), all inside build and test tools. | **Fixed in 1.5.2.** Patched versions came through updated parent packages, plus scoped Yarn `resolutions` where a parent has not released a fix yet. `yarn audit` reports 0. |
 | I3 | Info | New in 1.5.0: a service worker and a ZIP writer, both of which are new attack surface. | **Reviewed.** The service worker is same-origin only, caches only the site's own files, and needs no CSP change. File names written into a ZIP have folders and control characters removed, so an entry cannot be extracted outside its folder. |
 
-**Blue team assessment.** The site is static files with no server-side code, no accounts, no cookies and no analytics. Input is validated by type, byte size and pixel count. No `v-html`, `eval` or dynamic script loading is used. The worker, the service worker and every asset are same-origin. Using Squish contacts no host other than the site itself, and that is now enforced by a test.
+**Blue team assessment (2026-11-10).** The site is static files with no server-side code, no accounts, no cookies and no analytics. Input is validated by type, byte size and pixel count. No `v-html`, `eval` or dynamic script loading is used. The worker, the service worker and every asset are same-origin. Using Squish contacts no host other than the site itself, and that is now enforced by a test.
 
 ### Accessibility (axe-core 4.14, WCAG 2.0/2.1 A and AA plus best practices)
 

@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > These summaries are updated each time a full audit is run.
 
+### Security Audit (Red/Blue Team) — 2026-12-14
+
+| Severity | Found | Fixed | Mitigated or accepted | Details |
+|----------|-------|-------|-----------------------|---------|
+| Critical | 0 | — | 0 | — |
+| High | 0 | — | 0 | — |
+| Medium | 1 | 1 | 0 | A worker timeout or crash no longer retries the picture on the main thread, where a hostile file could freeze the page |
+| Low | 2 | 2 | 0 | Bidi and zero-width characters removed from output names; CI actions pinned to commit SHAs |
+| Informational | 6 | — | 6 | `'unsafe-inline'` (Nuxt hydration); scoped Yarn resolutions; build-time JSON-LD via `innerHTML`; no queue-length cap (self-DoS only); HSTS `preload` on a subdomain; Vite GHSA-p4f5-76q4-ffq7 not affected (8.4.3) |
+
+**Blue Team Assessment:** The live headers match `netlify.toml`. The service worker updates itself (`must-revalidate`, `autoUpdate`). Icons are compiled in and never fetched. No source maps are published. `yarn audit` and Dependabot both report 0.
+
 ### Security Audit (Red/Blue Team) — 2026-11-10
 
 | Severity | Found | Fixed | Mitigated or accepted | Details |
@@ -33,6 +45,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Standards tested: WCAG 2.0 A and AA, WCAG 2.1 A and AA, best practices. The comparison divider, which axe cannot assess, is now keyboard-operable.
 
 ---
+
+## [1.5.3] - 2026-12-14
+
+Fixes from a red/blue team security audit. The full findings table is in the README.
+
+### Security
+
+- A picture that times out or crashes the compression worker is no longer retried on the main thread, where the same picture could freeze the page. It now fails with an error and is removed. Other worker errors still fall back to the main thread as before.
+- Download and ZIP names drop right-to-left override and zero-width characters, which could make a name display with a different extension. Single downloads now go through the same name cleaning as ZIP entries.
+- GitHub Actions in CI are pinned to full commit SHAs instead of movable version tags.
+
+### Tests
+
+- Five new unit tests: the worker's normal path, timeout, crash and remaining main-thread fallback, plus bidi-character removal from names (151 in all).
 
 ## [1.5.2] - 2026-12-14
 

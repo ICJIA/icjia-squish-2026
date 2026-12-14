@@ -37,6 +37,12 @@ describe('zip', () => {
       expect(safeEntryName('..hidden.jpg')).toBe('hidden.jpg')
       expect(safeEntryName('')).toBe('image')
     })
+
+    it('removes bidi and invisible formatting characters that can disguise an extension', () => {
+      // U+202E would show "photo‮gpj.exe" as "photoexe.jpg"
+      expect(safeEntryName('photo‮gpj.exe_compressed.jpg')).toBe('photogpj.exe_compressed.jpg')
+      expect(safeEntryName('a​b⁦c⁩﻿.jpg')).toBe('abc.jpg')
+    })
   })
 
   describe('createZip', () => {

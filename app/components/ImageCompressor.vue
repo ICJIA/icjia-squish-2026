@@ -385,7 +385,7 @@ import type { CompressedImage } from '~/composables/useImageCompression'
 import { FileTooLargeError, UnsupportedTypeError, DimensionsTooLargeError, CannotDecodeError } from '~/composables/useImageCompression'
 import type { OutputFormatChoice } from '~/utils/constants'
 import { QUALITY_DEFAULT, QUALITY_MIN, QUALITY_MAX, QUALITY_STEP, DEBOUNCE_DELAY_MS, SAMPLE_IMAGE_URL, SAMPLE_IMAGE_FILENAME, SAMPLE_DEMO_QUALITY, ACCEPT_ATTRIBUTE, OUTPUT_FORMATS, RESIZE_OPTIONS } from '~/utils/constants'
-import { createZip } from '~/utils/zip'
+import { createZip, safeEntryName } from '~/utils/zip'
 
 const { compressImage, releaseImage, formatSize, getSavings, getFileExtension, validateFile } = useImageCompression()
 
@@ -571,7 +571,7 @@ const recompressAll = async () => {
 }
 
 const downloadName = (img: CompressedImage) =>
-  img.originalFile.name.replace(/\.[^.]+$/, '') + `_compressed.${getFileExtension(img.outputFormat)}`
+  safeEntryName(img.originalFile.name.replace(/\.[^.]+$/, '') + `_compressed.${getFileExtension(img.outputFormat)}`)
 
 const saveBlob = (blob: Blob, name: string) => {
   const a = document.createElement('a')
