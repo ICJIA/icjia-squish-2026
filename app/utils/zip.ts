@@ -52,8 +52,13 @@ export function uniqueNames(names: string[]): string[] {
 /** Strip anything path-like from a name so an entry can only land in the folder it is extracted to. */
 export function safeEntryName(name: string): string {
   const base = name.replace(/\\/g, '/').split('/').pop() ?? ''
-  // eslint-disable-next-line no-control-regex
-  const cleaned = base.replace(/[\u0000-\u001F<>:"|?*]/g, '_').replace(/^\.+/, '')
+  const cleaned = base
+    // Bidi controls and zero-width characters can make a name display with a
+    // different extension than it has (U+202E shows "x\u202Egpj.exe" as "xexe.jpg").
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001F<>:"|?*]/g, '_')
+    .replace(/^\.+/, '')
   return cleaned || 'image'
 }
 

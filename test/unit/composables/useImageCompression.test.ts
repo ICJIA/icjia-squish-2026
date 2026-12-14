@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { WORKER_TIMEOUT_MS } from '~/utils/constants'
 import {
   mockCanvasToBlob,
   mockCanvasToBlobFailure,
@@ -270,6 +271,71 @@ describe('useImageCompression', () => {
       await new Promise(resolve => setTimeout(resolve, 10))
 
       expect(URL.revokeObjectURL).toHaveBeenCalled()
+    })
+  })
+
+  // jsdom has no Worker, so these tests stand one in. A picture that hangs or
+  // crashes the worker must not then be decoded on the main thread, where the
+  // same picture would freeze the page.
+  describe('compressImage with the worker', () => {
+    type Reply = (worker: FakeWorker, msg: { id: number }) => void
+    let reply: Reply
+    class FakeWorker {
+      onmessage: ((e: MessageEvent) => void) | null = null
+      onerror: ((e: ErrorEvent) => void) | null = null
+      postMessage(msg: { id: number }) { reply(this, msg) }
+      terminate() {}
+    }
+
+    beforeEach(() => {
+      vi.stubGlobal('Worker', FakeWorker)
+      vi.stubGlobal('OffscreenCanvas', vi.fn())
+      vi.stubGlobal('createImageBitmap', vi.fn())
+      mockImageConstructor(createMockImage())
+      mockCanvasToBlob(createMockBlob(1000, 'image/jpeg'))
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
+
+    it('uses the worker result when the worker answers', async () => {
+      const blob = createMockBlob(500, 'image/jpeg')
+      reply = (w, msg) => queueMicrotask(() => w.onmessage!({ data: { id: msg.id, blob } } as MessageEvent))
+
+      const result = await composable.compressImage(mockJpgFile(), 75)
+
+      expect(result.blob).toBe(blob)
+      expect(global.Image).not.toHaveBeenCalled()
+    })
+
+    it('does not fall back to the main thread after the worker times out', async () => {
+      vi.useFakeTimers()
+      reply = () => {} // never answers
+
+      const result = composable.compressImage(mockJpgFile(), 75)
+      const settled = expect(result).rejects.toThrow(/timed out/)
+      await vi.advanceTimersByTimeAsync(WORKER_TIMEOUT_MS + 1)
+      await settled
+
+      expect(global.Image).not.toHaveBeenCalled()
+    })
+
+    it('does not fall back to the main thread after the worker crashes', async () => {
+      reply = w => queueMicrotask(() => w.onerror!({ message: 'boom' } as ErrorEvent))
+
+      await expect(composable.compressImage(mockJpgFile(), 75)).rejects.toThrow(/boom/)
+      expect(global.Image).not.toHaveBeenCalled()
+    })
+
+    it('still falls back to the main thread when the worker cannot open a picture', async () => {
+      reply = (w, msg) => queueMicrotask(() => w.onmessage!({ data: { id: msg.id, error: 'decode failed' } } as MessageEvent))
+
+      const result = await composable.compressImage(mockJpgFile(), 75)
+
+      expect(result.format).toBe('image/jpeg')
+      expect(global.Image).toHaveBeenCalled()
     })
   })
 

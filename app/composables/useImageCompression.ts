@@ -47,6 +47,17 @@ export class CannotDecodeError extends Error {
   }
 }
 
+/**
+ * The worker was stopped (it timed out or crashed). The picture is not retried
+ * on the main thread: whatever stalled the worker would freeze the page there.
+ */
+export class WorkerAbortedError extends Error {
+  constructor(reason: string) {
+    super(reason)
+    this.name = 'WorkerAbortedError'
+  }
+}
+
 /** Standalone formatSize (used inside error constructors before composable is available) */
 function formatSizeStatic(bytes: number): string {
   if (bytes === 0) return '0 B'
@@ -111,7 +122,7 @@ function resetWorker(reason: string) {
   }
   for (const job of pending.values()) {
     clearTimeout(job.timer)
-    job.reject(new Error(reason))
+    job.reject(new WorkerAbortedError(reason))
   }
   pending.clear()
 }
@@ -290,9 +301,10 @@ export const useImageCompression = () => {
         return { blob, url, format }
       }
       catch (error) {
-        // An oversized picture is refused outright; anything else falls
-        // through to the main-thread canvas approach.
-        if (error instanceof DimensionsTooLargeError) throw error
+        // An oversized picture is refused outright, and so is one that hung or
+        // crashed the worker. Anything else (such as a format the worker cannot
+        // open) falls through to the main-thread canvas approach.
+        if (error instanceof DimensionsTooLargeError || error instanceof WorkerAbortedError) throw error
       }
     }
 
